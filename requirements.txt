@@ -1,0 +1,5 @@
+PySide6>=6.6
+SQLAlchemy>=2.0
+mutagen>=1.47
+reportlab>=4.0
+openpyxl>=3.1
