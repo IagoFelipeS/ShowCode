@@ -31,7 +31,7 @@ def test_main_window_renders_data(app):
     assert window.library_tab.table.item(0, 0).text() == "Carmen"
 
     window.tabs.setCurrentWidget(window.shows_tab)
-    assert window.shows_tab.show_list.count() == 1
+    assert window.shows_tab.show_combo.count() == 1
     assert window.shows_tab.items_table.rowCount() == 1
     assert window.shows_tab.items_table.item(0, 1).text() == "Ana"
     assert window.shows_tab.items_table.item(0, 2).text() == "Carmen"

@@ -36,8 +36,8 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.library_tab = LibraryTab(session)
         self.shows_tab = ShowsTab(session)
-        self.tabs.addTab(self.library_tab, "Biblioteca de músicas")
         self.tabs.addTab(self.shows_tab, "Shows")
+        self.tabs.addTab(self.library_tab, "Biblioteca de músicas")
         self.tabs.currentChanged.connect(self._tab_changed)
 
         central = QWidget()

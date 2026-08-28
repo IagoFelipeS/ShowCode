@@ -6,6 +6,7 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QComboBox,
     QDateEdit,
     QDialog,
     QDialogButtonBox,
@@ -18,9 +19,9 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPushButton,
-    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
@@ -32,6 +33,7 @@ from sqlalchemy.orm import Session
 from showcode.db import Music, Show, ShowItem, format_duration, parse_duration
 from showcode.services import library, shows
 from showcode.services.export import export_show_pdf, export_show_xlsx
+from showcode.ui.library_tab import AUDIO_FILTER
 
 
 class ShowDialog(QDialog):
@@ -52,8 +54,6 @@ class ShowDialog(QDialog):
         self.date_check.toggled.connect(self.date_edit.setEnabled)
 
         self.location_edit = QLineEdit(show.location if show else "")
-        self.notes_edit = QTextEdit(show.notes if show else "")
-        self.notes_edit.setMaximumHeight(80)
 
         date_row = QHBoxLayout()
         date_row.addWidget(self.date_check)
@@ -63,7 +63,6 @@ class ShowDialog(QDialog):
         form.addRow("Nome:", self.name_edit)
         form.addRow("Data:", date_row)
         form.addRow("Local:", self.location_edit)
-        form.addRow("Observações:", self.notes_edit)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._validate)
@@ -85,23 +84,28 @@ class ShowDialog(QDialog):
             "name": self.name_edit.text().strip(),
             "show_date": show_date,
             "location": self.location_edit.text().strip(),
-            "notes": self.notes_edit.toPlainText().strip(),
         }
 
 
 class PickMusicDialog(QDialog):
+    """Escolhe uma música da biblioteca ou importa um arquivo na hora."""
+
     def __init__(self, session: Session, parent: QWidget | None = None):
         super().__init__(parent)
         self.session = session
         self.setWindowTitle("Adicionar número ao show")
-        self.setMinimumSize(500, 400)
+        self.setMinimumSize(500, 420)
 
         self.performer_edit = QLineEdit()
         self.performer_edit.setPlaceholderText("Nome do atleta ou grupo")
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Buscar música…")
+        self.search_edit.setPlaceholderText("Buscar na biblioteca…")
         self.search_edit.textChanged.connect(self._refresh)
+
+        import_btn = QPushButton("＋ Importar arquivo de música")
+        import_btn.setProperty("variant", "primary")
+        import_btn.clicked.connect(self._import_file)
 
         self.list = QListWidget()
         self.list.itemDoubleClicked.connect(lambda _: self._validate())
@@ -110,7 +114,10 @@ class PickMusicDialog(QDialog):
         layout.addWidget(QLabel("Atleta/Grupo:"))
         layout.addWidget(self.performer_edit)
         layout.addWidget(QLabel("Música:"))
-        layout.addWidget(self.search_edit)
+        search_row = QHBoxLayout()
+        search_row.addWidget(self.search_edit, stretch=1)
+        search_row.addWidget(import_btn)
+        layout.addLayout(search_row)
         layout.addWidget(self.list)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -123,14 +130,28 @@ class PickMusicDialog(QDialog):
     def _refresh(self) -> None:
         self.list.clear()
         for music in library.list_musics(self.session, search=self.search_edit.text().strip()):
-            label = f"{music.title} — {music.artist} ({music.duration_display})" if music.artist else f"{music.title} ({music.duration_display})"
+            label = f"{music.title} ({music.duration_display})"
+            if music.artist:
+                label = f"{music.title} — {music.artist} ({music.duration_display})"
             item = QListWidgetItem(label)
             item.setData(Qt.UserRole, music)
             self.list.addItem(item)
 
+    def _import_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Importar música", "", AUDIO_FILTER)
+        if not path:
+            return
+        music = library.import_music(self.session, path)
+        self.search_edit.clear()
+        self._refresh()
+        for row in range(self.list.count()):
+            if self.list.item(row).data(Qt.UserRole).id == music.id:
+                self.list.setCurrentRow(row)
+                break
+
     def _validate(self) -> None:
         if self.list.currentItem() is None:
-            QMessageBox.warning(self, "Seleção necessária", "Selecione uma música da biblioteca.")
+            QMessageBox.warning(self, "Seleção necessária", "Selecione ou importe uma música.")
             return
         self.accept()
 
@@ -160,7 +181,7 @@ class ItemDialog(QDialog):
         self.fade_out_spin.setValue(item.fade_out)
 
         self.notes_edit = QTextEdit(item.notes)
-        self.notes_edit.setMaximumHeight(80)
+        self.notes_edit.setMaximumHeight(70)
 
         form = QFormLayout(self)
         form.addRow("Atleta/Grupo:", self.performer_edit)
@@ -208,8 +229,8 @@ class ShowsTab(QWidget):
         self._shows: list[Show] = []
         self._items: list[ShowItem] = []
 
-        self.show_list = QListWidget()
-        self.show_list.currentRowChanged.connect(self._show_changed)
+        self.show_combo = QComboBox()
+        self.show_combo.currentIndexChanged.connect(self._show_changed)
 
         new_show_btn = QPushButton("＋ Novo show")
         new_show_btn.setProperty("variant", "primary")
@@ -220,25 +241,14 @@ class ShowsTab(QWidget):
         delete_show_btn.setProperty("variant", "danger")
         delete_show_btn.clicked.connect(self._delete_show)
 
-        show_buttons = QHBoxLayout()
-        show_buttons.setSpacing(8)
-        show_buttons.addWidget(new_show_btn)
-        show_buttons.addWidget(edit_show_btn)
-        show_buttons.addWidget(delete_show_btn)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(QLabel("Show:"))
+        top.addWidget(self.show_combo, stretch=1)
+        top.addWidget(new_show_btn)
+        top.addWidget(edit_show_btn)
+        top.addWidget(delete_show_btn)
 
-        shows_label = QLabel("SHOWS")
-        shows_label.setObjectName("SectionLabel")
-
-        left = QWidget()
-        left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(16, 16, 0, 16)
-        left_layout.setSpacing(10)
-        left_layout.addWidget(shows_label)
-        left_layout.addWidget(self.show_list)
-        left_layout.addLayout(show_buttons)
-
-        self.show_title = QLabel("Selecione um show")
-        self.show_title.setObjectName("ShowTitle")
         self.total_label = QLabel("")
         self.total_label.setObjectName("MutedLabel")
 
@@ -263,19 +273,25 @@ class ShowsTab(QWidget):
         add_item_btn = QPushButton("＋ Adicionar número")
         add_item_btn.setProperty("variant", "primary")
         add_item_btn.clicked.connect(self._add_item)
-        edit_item_btn = QPushButton("Editar número")
+        edit_item_btn = QPushButton("Editar")
         edit_item_btn.clicked.connect(self._edit_item)
         remove_item_btn = QPushButton("Remover")
         remove_item_btn.setProperty("variant", "danger")
         remove_item_btn.clicked.connect(self._remove_item)
-        up_btn = QPushButton("▲ Subir")
+        up_btn = QPushButton("▲")
+        up_btn.setToolTip("Mover para cima")
+        up_btn.setFixedWidth(44)
         up_btn.clicked.connect(lambda: self._move_selected(-1))
-        down_btn = QPushButton("▼ Descer")
+        down_btn = QPushButton("▼")
+        down_btn.setToolTip("Mover para baixo")
+        down_btn.setFixedWidth(44)
         down_btn.clicked.connect(lambda: self._move_selected(1))
-        pdf_btn = QPushButton("Exportar PDF")
-        pdf_btn.clicked.connect(self._export_pdf)
-        xlsx_btn = QPushButton("Exportar Excel")
-        xlsx_btn.clicked.connect(self._export_xlsx)
+
+        export_btn = QPushButton("Exportar  ▾")
+        export_menu = QMenu(export_btn)
+        export_menu.addAction("PDF…", self._export_pdf)
+        export_menu.addAction("Excel…", self._export_xlsx)
+        export_btn.setMenu(export_menu)
 
         item_buttons = QHBoxLayout()
         item_buttons.setSpacing(8)
@@ -285,33 +301,22 @@ class ShowsTab(QWidget):
         item_buttons.addWidget(up_btn)
         item_buttons.addWidget(down_btn)
         item_buttons.addStretch()
-        item_buttons.addWidget(pdf_btn)
-        item_buttons.addWidget(xlsx_btn)
-
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 16, 16, 16)
-        right_layout.setSpacing(10)
-        right_layout.addWidget(self.show_title)
-        right_layout.addWidget(self.total_label)
-        right_layout.addWidget(self.items_table)
-        right_layout.addLayout(item_buttons)
-
-        splitter = QSplitter(Qt.Horizontal)
-        splitter.addWidget(left)
-        splitter.addWidget(right)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 3)
+        item_buttons.addWidget(export_btn)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(splitter)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
+        layout.addLayout(top)
+        layout.addWidget(self.total_label)
+        layout.addWidget(self.items_table)
+        layout.addLayout(item_buttons)
 
         self.refresh_shows()
 
     def current_show(self) -> Show | None:
-        row = self.show_list.currentRow()
-        if 0 <= row < len(self._shows):
-            return self._shows[row]
+        index = self.show_combo.currentIndex()
+        if 0 <= index < len(self._shows):
+            return self._shows[index]
         return None
 
     def selected_item(self) -> ShowItem | None:
@@ -323,31 +328,28 @@ class ShowsTab(QWidget):
     def refresh_shows(self, keep_selection: bool = True) -> None:
         selected_id = self.current_show().id if keep_selection and self.current_show() else None
         self._shows = shows.list_shows(self.session)
-        self.show_list.blockSignals(True)
-        self.show_list.clear()
-        select_row = 0
-        for row, show in enumerate(self._shows):
+        self.show_combo.blockSignals(True)
+        self.show_combo.clear()
+        select_index = 0
+        for index, show in enumerate(self._shows):
             label = show.name
             if show.show_date:
                 label += f" — {show.show_date.strftime('%d/%m/%Y')}"
-            self.show_list.addItem(label)
+            self.show_combo.addItem(label)
             if show.id == selected_id:
-                select_row = row
-        self.show_list.blockSignals(False)
+                select_index = index
         if self._shows:
-            self.show_list.setCurrentRow(select_row)
-        else:
-            self._show_changed(-1)
+            self.show_combo.setCurrentIndex(select_index)
+        self.show_combo.blockSignals(False)
+        self._show_changed(self.show_combo.currentIndex())
 
-    def _show_changed(self, _row: int) -> None:
+    def _show_changed(self, _index: int) -> None:
         show = self.current_show()
         if show is None:
-            self.show_title.setText("Selecione um show")
-            self.total_label.setText("")
+            self.total_label.setText("Crie um show para começar.")
             self._items = []
             self.items_table.setRowCount(0)
             return
-        self.show_title.setText(show.name)
         self.refresh_items()
 
     def refresh_items(self) -> None:
@@ -384,9 +386,9 @@ class ShowsTab(QWidget):
     def _new_show(self) -> None:
         dialog = ShowDialog(self)
         if dialog.exec() == QDialog.Accepted:
-            shows.create_show(self.session, **dialog.values())
+            show = shows.create_show(self.session, **dialog.values())
             self.refresh_shows(keep_selection=False)
-            self.show_list.setCurrentRow(self.show_list.count() - 1)
+            self.show_combo.setCurrentIndex(self._shows.index(show))
 
     def _edit_show(self) -> None:
         show = self.current_show()
@@ -409,8 +411,10 @@ class ShowsTab(QWidget):
     def _add_item(self) -> None:
         show = self.current_show()
         if show is None:
-            QMessageBox.information(self, "Nenhum show", "Crie ou selecione um show primeiro.")
-            return
+            self._new_show()
+            show = self.current_show()
+            if show is None:
+                return
         dialog = PickMusicDialog(self.session, self)
         if dialog.exec() == QDialog.Accepted:
             music, performer = dialog.selected()

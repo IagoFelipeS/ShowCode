@@ -249,6 +249,20 @@ QMessageBox, QDialog QLabel {{
     background-color: transparent;
 }}
 
+QMenu {{
+    background-color: {SURFACE_2};
+    border: 1px solid {BORDER};
+    padding: 4px;
+}}
+QMenu::item {{
+    padding: 7px 20px;
+    border-radius: 4px;
+}}
+QMenu::item:selected {{
+    background-color: {ACCENT};
+    color: #0c1220;
+}}
+
 QToolTip {{
     background-color: {SURFACE_2};
     color: {TEXT};
