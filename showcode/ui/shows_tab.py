@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import date
 
 from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QDateEdit,
@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -22,8 +21,6 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -34,6 +31,7 @@ from showcode.db import Music, Show, ShowItem, format_duration, parse_duration
 from showcode.services import library, shows
 from showcode.services.export import export_show_pdf, export_show_xlsx
 from showcode.ui.library_tab import AUDIO_FILTER
+from showcode.ui.player import PlayerPanel
 
 
 class ShowDialog(QDialog):
@@ -221,7 +219,7 @@ class ItemDialog(QDialog):
 
 
 class ShowsTab(QWidget):
-    ITEM_COLUMNS = ["#", "Atleta/Grupo", "Música", "Corte", "Fades", "Duração"]
+    """Tela principal: ordem do show à esquerda, player no centro."""
 
     def __init__(self, session: Session, parent: QWidget | None = None):
         super().__init__(parent)
@@ -229,6 +227,7 @@ class ShowsTab(QWidget):
         self._shows: list[Show] = []
         self._items: list[ShowItem] = []
 
+        # --- barra superior: seleção de show ---
         self.show_combo = QComboBox()
         self.show_combo.currentIndexChanged.connect(self._show_changed)
 
@@ -241,6 +240,12 @@ class ShowsTab(QWidget):
         delete_show_btn.setProperty("variant", "danger")
         delete_show_btn.clicked.connect(self._delete_show)
 
+        export_btn = QPushButton("Exportar  ▾")
+        export_menu = QMenu(export_btn)
+        export_menu.addAction("PDF…", self._export_pdf)
+        export_menu.addAction("Excel…", self._export_xlsx)
+        export_btn.setMenu(export_menu)
+
         top = QHBoxLayout()
         top.setSpacing(8)
         top.addWidget(QLabel("Show:"))
@@ -248,70 +253,82 @@ class ShowsTab(QWidget):
         top.addWidget(new_show_btn)
         top.addWidget(edit_show_btn)
         top.addWidget(delete_show_btn)
+        top.addWidget(export_btn)
 
-        self.total_label = QLabel("")
-        self.total_label.setObjectName("MutedLabel")
+        # --- painel esquerdo: ordem do show ---
+        order_label = QLabel("ORDEM DO SHOW")
+        order_label.setObjectName("SectionLabel")
 
-        self.items_table = QTableWidget(0, len(self.ITEM_COLUMNS))
-        self.items_table.setHorizontalHeaderLabels(self.ITEM_COLUMNS)
-        self.items_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.items_table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.items_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.items_table.setAlternatingRowColors(True)
-        self.items_table.setShowGrid(False)
-        self.items_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        self.items_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        self.items_table.horizontalHeader().setHighlightSections(False)
-        self.items_table.verticalHeader().setVisible(False)
-        self.items_table.verticalHeader().setDefaultSectionSize(36)
-        self.items_table.setColumnWidth(0, 50)
-        self.items_table.setColumnWidth(3, 120)
-        self.items_table.setColumnWidth(4, 140)
-        self.items_table.setColumnWidth(5, 90)
-        self.items_table.doubleClicked.connect(self._edit_item)
+        self.lineup_list = QListWidget()
+        self.lineup_list.setObjectName("LineupList")
+        self.lineup_list.currentRowChanged.connect(self._selection_changed)
+        self.lineup_list.itemDoubleClicked.connect(lambda _: self._edit_item())
 
-        add_item_btn = QPushButton("＋ Adicionar número")
+        add_item_btn = QPushButton("＋ Adicionar")
         add_item_btn.setProperty("variant", "primary")
         add_item_btn.clicked.connect(self._add_item)
-        edit_item_btn = QPushButton("Editar")
+        edit_item_btn = QPushButton("✎")
+        edit_item_btn.setToolTip("Editar número (cortes, fades, atleta)")
+        edit_item_btn.setFixedWidth(40)
         edit_item_btn.clicked.connect(self._edit_item)
-        remove_item_btn = QPushButton("Remover")
+        remove_item_btn = QPushButton("✕")
         remove_item_btn.setProperty("variant", "danger")
+        remove_item_btn.setToolTip("Remover número")
+        remove_item_btn.setFixedWidth(40)
         remove_item_btn.clicked.connect(self._remove_item)
         up_btn = QPushButton("▲")
         up_btn.setToolTip("Mover para cima")
-        up_btn.setFixedWidth(44)
+        up_btn.setFixedWidth(40)
         up_btn.clicked.connect(lambda: self._move_selected(-1))
         down_btn = QPushButton("▼")
         down_btn.setToolTip("Mover para baixo")
-        down_btn.setFixedWidth(44)
+        down_btn.setFixedWidth(40)
         down_btn.clicked.connect(lambda: self._move_selected(1))
 
-        export_btn = QPushButton("Exportar  ▾")
-        export_menu = QMenu(export_btn)
-        export_menu.addAction("PDF…", self._export_pdf)
-        export_menu.addAction("Excel…", self._export_xlsx)
-        export_btn.setMenu(export_menu)
-
         item_buttons = QHBoxLayout()
-        item_buttons.setSpacing(8)
-        item_buttons.addWidget(add_item_btn)
+        item_buttons.setSpacing(6)
+        item_buttons.addWidget(add_item_btn, stretch=1)
         item_buttons.addWidget(edit_item_btn)
         item_buttons.addWidget(remove_item_btn)
         item_buttons.addWidget(up_btn)
         item_buttons.addWidget(down_btn)
-        item_buttons.addStretch()
-        item_buttons.addWidget(export_btn)
+
+        self.total_label = QLabel("")
+        self.total_label.setObjectName("MutedLabel")
+
+        left = QWidget()
+        left.setFixedWidth(380)
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(8)
+        left_layout.addWidget(order_label)
+        left_layout.addWidget(self.lineup_list)
+        left_layout.addLayout(item_buttons)
+        left_layout.addWidget(self.total_label)
+
+        # --- painel central: player ---
+        self.player = PlayerPanel()
+        self.player.previous_requested.connect(lambda: self._step_selection(-1))
+        self.player.next_requested.connect(lambda: self._step_selection(1))
+
+        body = QHBoxLayout()
+        body.setSpacing(16)
+        body.addWidget(left)
+        body.addWidget(self.player, stretch=1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
         layout.addLayout(top)
-        layout.addWidget(self.total_label)
-        layout.addWidget(self.items_table)
-        layout.addLayout(item_buttons)
+        layout.addLayout(body)
+
+        space = QShortcut(QKeySequence(Qt.Key_Space), self)
+        space.setContext(Qt.WidgetWithChildrenShortcut)
+        space.activated.connect(self.player.toggle_play)
 
         self.refresh_shows()
+
+    # ---- seleção ----
 
     def current_show(self) -> Show | None:
         index = self.show_combo.currentIndex()
@@ -320,10 +337,20 @@ class ShowsTab(QWidget):
         return None
 
     def selected_item(self) -> ShowItem | None:
-        row = self.items_table.currentRow()
+        row = self.lineup_list.currentRow()
         if 0 <= row < len(self._items):
             return self._items[row]
         return None
+
+    def _selection_changed(self, _row: int) -> None:
+        self.player.set_item(self.selected_item())
+
+    def _step_selection(self, delta: int) -> None:
+        row = self.lineup_list.currentRow() + delta
+        if 0 <= row < self.lineup_list.count():
+            self.lineup_list.setCurrentRow(row)
+
+    # ---- shows ----
 
     def refresh_shows(self, keep_selection: bool = True) -> None:
         selected_id = self.current_show().id if keep_selection and self.current_show() else None
@@ -348,38 +375,35 @@ class ShowsTab(QWidget):
         if show is None:
             self.total_label.setText("Crie um show para começar.")
             self._items = []
-            self.items_table.setRowCount(0)
+            self.lineup_list.clear()
+            self.player.set_item(None)
             return
         self.refresh_items()
 
-    def refresh_items(self) -> None:
+    def refresh_items(self, select_row: int | None = None) -> None:
         show = self.current_show()
         if show is None:
             return
+        if select_row is None:
+            select_row = self.lineup_list.currentRow()
         self._items = list(show.items)
-        self.items_table.setRowCount(len(self._items))
-        for row, item in enumerate(self._items):
-            cut = "-"
-            if item.cue_start or item.cue_end:
-                start = format_duration(item.cue_start)
-                end = format_duration(item.cue_end) if item.cue_end else "fim"
-                cut = f"{start} → {end}"
-            fades = "-"
-            if item.fade_in or item.fade_out:
-                fades = f"in {item.fade_in:g}s / out {item.fade_out:g}s"
-            values = [
-                str(item.position + 1),
-                item.performer,
-                item.music.title,
-                cut,
-                fades,
-                format_duration(item.effective_duration),
-            ]
-            for col, value in enumerate(values):
-                cell = QTableWidgetItem(value)
-                if col in (0, 3, 4, 5):
-                    cell.setTextAlignment(Qt.AlignCenter)
-                self.items_table.setItem(row, col, cell)
+        self.lineup_list.blockSignals(True)
+        self.lineup_list.clear()
+        for item in self._items:
+            performer = item.performer or "(sem atleta)"
+            text = (
+                f"{item.position + 1}.  {performer}\n"
+                f"     {item.music.title}  ·  {format_duration(item.effective_duration)}"
+            )
+            self.lineup_list.addItem(QListWidgetItem(text))
+        self.lineup_list.blockSignals(False)
+
+        if self._items:
+            row = min(max(select_row, 0), len(self._items) - 1)
+            self.lineup_list.setCurrentRow(row)
+        else:
+            self.player.set_item(None)
+
         total = shows.total_duration(show)
         self.total_label.setText(f"{len(self._items)} número(s) — duração total: {format_duration(total)}")
 
@@ -405,8 +429,11 @@ class ShowsTab(QWidget):
             return
         answer = QMessageBox.question(self, "Excluir show", f"Excluir o show '{show.name}' e todos os seus números?")
         if answer == QMessageBox.Yes:
+            self.player.set_item(None)
             shows.delete_show(self.session, show)
             self.refresh_shows(keep_selection=False)
+
+    # ---- números ----
 
     def _add_item(self) -> None:
         show = self.current_show()
@@ -419,7 +446,7 @@ class ShowsTab(QWidget):
         if dialog.exec() == QDialog.Accepted:
             music, performer = dialog.selected()
             shows.add_item(self.session, show, music, performer=performer)
-            self.refresh_items()
+            self.refresh_items(select_row=len(self._items))
 
     def _edit_item(self) -> None:
         item = self.selected_item()
@@ -429,6 +456,7 @@ class ShowsTab(QWidget):
         if dialog.exec() == QDialog.Accepted:
             shows.update_item(self.session, item, **dialog.values())
             self.refresh_items()
+            self.player.set_item(self.selected_item())
 
     def _remove_item(self) -> None:
         item = self.selected_item()
@@ -445,8 +473,9 @@ class ShowsTab(QWidget):
         if not 0 <= new_position < len(self._items):
             return
         shows.move_item(self.session, item, new_position)
-        self.refresh_items()
-        self.items_table.selectRow(new_position)
+        self.refresh_items(select_row=new_position)
+
+    # ---- exportação ----
 
     def _export_pdf(self) -> None:
         self._export(export_show_pdf, "PDF (*.pdf)", ".pdf")

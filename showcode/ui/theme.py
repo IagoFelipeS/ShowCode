@@ -249,6 +249,84 @@ QMessageBox, QDialog QLabel {{
     background-color: transparent;
 }}
 
+#PlayerCard {{
+    background-color: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 12px;
+}}
+#NowPlayingNumber {{
+    color: {ACCENT};
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 2px;
+}}
+#NowPlayingTitle {{
+    font-size: 26px;
+    font-weight: 700;
+}}
+#NowPlayingSub {{
+    font-size: 15px;
+    color: {TEXT_MUTED};
+}}
+#WarningLabel {{
+    color: #e8b34b;
+    font-size: 12px;
+}}
+#PlayButton {{
+    min-width: 64px;
+    max-width: 64px;
+    min-height: 64px;
+    max-height: 64px;
+    border-radius: 32px;
+    font-size: 22px;
+    background-color: {ACCENT};
+    border: none;
+    color: #0c1220;
+}}
+#PlayButton:hover {{
+    background-color: {ACCENT_HOVER};
+}}
+#PlayButton:disabled {{
+    background-color: {SURFACE_2};
+    color: {TEXT_MUTED};
+}}
+QPushButton[transport="true"] {{
+    min-width: 44px;
+    max-width: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    border-radius: 22px;
+    font-size: 15px;
+    padding: 0;
+}}
+
+QSlider::groove:horizontal {{
+    height: 6px;
+    background: {BORDER};
+    border-radius: 3px;
+}}
+QSlider::sub-page:horizontal {{
+    background: {ACCENT};
+    border-radius: 3px;
+}}
+QSlider::handle:horizontal {{
+    background: {TEXT};
+    width: 14px;
+    height: 14px;
+    margin: -4px 0;
+    border-radius: 7px;
+}}
+QSlider::handle:horizontal:hover {{
+    background: #ffffff;
+}}
+QSlider:disabled::sub-page:horizontal {{
+    background: {SURFACE_2};
+}}
+
+#LineupList::item {{
+    padding: 10px 12px;
+}}
+
 QMenu {{
     background-color: {SURFACE_2};
     border: 1px solid {BORDER};

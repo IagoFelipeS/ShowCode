@@ -32,9 +32,10 @@ def test_main_window_renders_data(app):
 
     window.tabs.setCurrentWidget(window.shows_tab)
     assert window.shows_tab.show_combo.count() == 1
-    assert window.shows_tab.items_table.rowCount() == 1
-    assert window.shows_tab.items_table.item(0, 1).text() == "Ana"
-    assert window.shows_tab.items_table.item(0, 2).text() == "Carmen"
+    assert window.shows_tab.lineup_list.count() == 1
+    assert "Ana" in window.shows_tab.lineup_list.item(0).text()
+    assert "Carmen" in window.shows_tab.lineup_list.item(0).text()
+    assert window.shows_tab.player.performer_label.text() == "Ana"
 
     window.close()
     session.close()
